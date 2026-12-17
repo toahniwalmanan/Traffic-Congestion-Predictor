@@ -7,6 +7,20 @@ Every number marked ✅ was measured directly against `processed_data_2023.csv` 
 training scripts parse them. §6 has the full benchmark, and `benchmark/` has the scripts that
 reproduce it.
 
+> **Status, 17 December 2026: §5 step 1 is done.** `tune_model.py` now trains
+> `HistGradientBoostingClassifier`, and the served `tuned_traffic_model_advanced.joblib` was
+> regenerated with it ✅:
+>
+> | | Random forest (before) | HistGradientBoosting (now) |
+> |---|---|---|
+> | Accuracy, Apr 1–7 | 0.7316 | **0.7437** |
+> | Accuracy, Oct–Dec | 0.7234 | **0.7375** |
+> | Macro-F1, Oct–Dec | 0.6463 | **0.6529** |
+> | Size | 529 MB | **2.6 MB** |
+>
+> Everything below describes the original random forest. Re-running `benchmark/bench.py` now
+> evaluates the new model in its place.
+
 **Short version:** the served model works (it beats the naive baselines by 6–7 points of accuracy),
 but it is 529 MB. Switching to `HistGradientBoostingClassifier` is slightly *more* accurate at
 1.3 MB. After that, feature engineering and tuning add almost nothing; the remaining headroom is in
@@ -65,7 +79,7 @@ What this shows:
 |---|---|---|
 | `day_of_year` cannot generalise | The 90-day window contains only **83 distinct values** (1–90 minus a data gap on 2–9 Jan, plus 365), so **77% of the calendar is never seen**, and tree models cannot extrapolate. The README's own `curl` example sends `day_of_year: 250`. | **None detectable.** Dropping it moves accuracy by −0.05 points, and the shipped models don't degrade in Oct–Dec. Remove it anyway (§1.3). |
 | Model size | `max_depth=None` grows trees until every leaf is pure: **281,194 nodes** in the 24.8 MB model and **6,010,430** in the served 529 MB one. `traffic_congestion_model.joblib` is **883 MB**. | A 1.3 MB HistGradientBoosting model is 2.1 points more accurate. |
-| 75% of the data unused | Training uses the first 90 days only (`tune_model.py:78`). | Not isolated: the retrained models use 9 months but also change the model. |
+| 75% of the data unused | Training uses the first 90 days only (`tune_model.py:76`). | Not isolated: the retrained models use 9 months but also change the model. |
 
 ---
 
@@ -238,12 +252,12 @@ and the same model varied up to 4× between two runs (the served forest took 49 
 | # | Issue | Location |
 |---|---|---|
 | 3.1 | **The client computes the time features.** `/predict` requires `hour_sin`, `hour_cos`, `day_of_week_*` from the caller. A client that uses UTC instead of Singapore time loses 14.5 points of accuracy silently ✅. Accept a timestamp and compute time features server-side, in `Asia/Singapore`, with the same code used in training. | `app.py` |
-| 3.2 | **Hardcoded data path** `C:/Users/manut/Downloads/...` does not exist ✅, so `python tune_model.py` fails as documented. Take it as a CLI argument or env var, defaulting to the repo root. | `main.py`, `tune_model.py`, `data_preprocessing.py` |
+| 3.2 | **Hardcoded data path** `C:/Users/manut/Downloads/...` does not exist ✅, so these scripts fail as documented. Fixed in `tune_model.py`, which now reads the repo's copy; the other two still need it. | `main.py`, `data_preprocessing.py` |
 | 3.3 | **Batch predictions silently dropped.** It accepts a JSON list and predicts every row, then returns only `prediction[0]`. | `app.py:73` |
 | 3.4 | **Assumes 3 probability columns.** Raises `IndexError` if a retrain window lacks a class. | `app.py:78` |
 | 3.5 | **No input validation.** `vehicle_count_lag_1: -50` is accepted and scored. | `app.py` |
 | 3.6 | **`debug=True`**: the Werkzeug debugger allows remote code execution if the server is ever bound beyond localhost. | `app.py:90` |
-| 3.7 | **Rolling average rolls across camera boundaries.** Currently masked by the NaN from `shift(1)` at `window=3`, but it breaks silently if the window or lag changes. Use `groupby(...).transform(...)`. | `tune_model.py:42` |
+| 3.7 | **Rolling average rolls across camera boundaries.** Currently masked by the NaN from `shift(1)` at `window=3`, but it breaks silently if the window or lag changes. Use `groupby(...).transform(...)`. | `tune_model.py:40` |
 | 3.8 | **`test_model.py` uses the stale 10-feature schema**, so it cannot test the advanced model. | `test_model.py` |
 | 3.9 | **Unpinned `requirements.txt`** while shipping `.joblib` pickles. Pin versions and record the training scikit-learn version next to each model. | `requirements.txt` |
 | 3.10 | **Repo hygiene.** `.gitignore` says `*.joblib` while `.gitattributes` LFS-tracks them; all three (~1.4 GB) are committed, and so is `__pycache__/app.cpython-312.pyc`. | repo root |

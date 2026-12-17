@@ -117,6 +117,31 @@ def size_mb(model):
         os.unlink(f.name)
 
 
+def final_estimator(model):
+    return model.steps[-1][1] if isinstance(model, Pipeline) else model
+
+
+def set_n_jobs(model, n_jobs):
+    """Random forests predict in parallel; estimators without n_jobs (e.g. HistGradientBoosting) are left alone."""
+    estimator = final_estimator(model)
+    if "n_jobs" in estimator.get_params():
+        estimator.set_params(n_jobs=n_jobs)
+
+
+def describe(model):
+    """One-line summary of a saved model, whichever estimator tune_model.py produced it with."""
+    estimator = final_estimator(model)
+    if isinstance(estimator, RandomForestClassifier):
+        nodes = sum(tree.tree_.node_count for tree in estimator.estimators_)
+        return (f"RandomForestClassifier n_estimators={estimator.n_estimators} max_depth={estimator.max_depth} "
+                f"min_samples_split={estimator.min_samples_split} "
+                f"min_samples_leaf={estimator.min_samples_leaf} nodes={nodes:,}")
+    if isinstance(estimator, HistGradientBoostingClassifier):
+        return (f"HistGradientBoostingClassifier iterations={estimator.n_iter_} "
+                f"learning_rate={estimator.learning_rate} max_leaf_nodes={estimator.max_leaf_nodes}")
+    return type(estimator).__name__
+
+
 def record(rows, out, **row):
     rows.append(row)
     pd.DataFrame(rows).to_csv(out, index=False)
@@ -142,17 +167,14 @@ def run_shipped(test, readme_week, models_dir, rows, out):
         except MemoryError:
             print(f"SKIPPED {name}: not enough memory to load {path.name}", flush=True)
             continue
-        forest = model.named_steps["classifier"]
-        print(f"{name}: n_estimators={forest.n_estimators} max_depth={forest.max_depth} "
-              f"min_samples_split={forest.min_samples_split} min_samples_leaf={forest.min_samples_leaf} "
-              f"nodes={sum(t.tree_.node_count for t in forest.estimators_):,}", flush=True)
-        model.set_params(classifier__n_jobs=1)
+        print(f"{name}: {describe(model)}", flush=True)
+        set_n_jobs(model, 1)
         latency = latency_ms(model, readme_week[features])
-        model.set_params(classifier__n_jobs=-1)
+        set_n_jobs(model, -1)
         for label, data in (("Apr 1-7", readme_week), ("Oct-Dec", test)):
             record(rows, out, model=name, test=label, **metrics(data["target"], model.predict(data[features])),
                    size_mb=path.stat().st_size / 1e6, latency_ms=latency)
-        del model, forest
+        del model
         gc.collect()
 
 
@@ -167,8 +189,7 @@ def run_ladder(train, test, rows, out):
         model.fit(train[features], train["target"])
         fit_s = time.time() - start
         predictions = model.predict(test[features])
-        if make is random_forest:
-            model.set_params(classifier__n_jobs=1)
+        set_n_jobs(model, 1)
         record(rows, out, model=name, test="Oct-Dec", **metrics(test["target"], predictions),
                size_mb=size_mb(model), latency_ms=latency_ms(model, test[features]), fit_s=fit_s,
                n_features=len(features))

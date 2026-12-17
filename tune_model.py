@@ -1,11 +1,9 @@
 import pandas as pd
 import numpy as np
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.model_selection import RandomizedSearchCV, train_test_split
-from sklearn.preprocessing import OneHotEncoder
-from sklearn.compose import ColumnTransformer
-from sklearn.pipeline import Pipeline
 import joblib
+import os
 import warnings
 
 # Suppress warnings
@@ -61,7 +59,7 @@ def extract_cyclical_time_features(df):
 
 if __name__ == "__main__":
     # 1. Load and preprocess data
-    DATA_FILE_PATH = 'C:/Users/manut/Downloads/Traffic_Congestion_Dataset/processed_data_2023.csv'
+    DATA_FILE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'processed_data_2023.csv')
     df_raw = load_data(DATA_FILE_PATH)
     if df_raw is None:
         exit()
@@ -104,32 +102,23 @@ if __name__ == "__main__":
 
     print(f"Data split into {len(X_train)} training samples and {len(X_test)} testing samples for tuning.")
 
-    # 3. Define the model pipeline
-    classifier = RandomForestClassifier(random_state=42, class_weight='balanced', n_jobs=-1)
-    
-    categorical_features = ['camera_id'] # Only camera_id is treated as categorical
-    numerical_features = [col for col in X_train.columns if col not in categorical_features]
-    
-    preprocessor = ColumnTransformer(
-        transformers=[
-            ('cat', OneHotEncoder(handle_unknown='ignore'), categorical_features),
-            ('num', 'passthrough', numerical_features)
-        ])
-    
-    model_pipeline = Pipeline(steps=[('preprocessor', preprocessor),
-                                     ('classifier', classifier)])
+    # 3. Define the model
+    # camera_id is handled as a native categorical feature, so no one-hot encoding is needed.
+    # Add class_weight='balanced' to trade some accuracy for better Moderate detection (IMPROVEMENTS.md 1.1).
+    model = HistGradientBoostingClassifier(categorical_features=['camera_id'], early_stopping=True, random_state=42)
 
     # 4. Define the hyperparameter grid
     param_grid = {
-        'classifier__n_estimators': [50, 100, 200],
-        'classifier__max_depth': [None, 10, 20, 30],
-        'classifier__min_samples_split': [2, 5, 10],
-        'classifier__min_samples_leaf': [1, 2, 4]
+        'learning_rate': [0.05, 0.1, 0.2],
+        'max_iter': [100, 200, 400],
+        'max_leaf_nodes': [15, 31, 63],
+        'min_samples_leaf': [20, 50, 100],
+        'l2_regularization': [0.0, 0.1, 1.0]
     }
 
     # 5. Set up and run RandomizedSearchCV
     random_search = RandomizedSearchCV(
-        estimator=model_pipeline,
+        estimator=model,
         param_distributions=param_grid,
         n_iter=10,  # Tries 10 different parameter combinations
         cv=3,       # Uses 3-fold cross-validation
@@ -140,7 +129,7 @@ if __name__ == "__main__":
 
     print("\n--- Starting Hyperparameter Tuning with RandomizedSearchCV (Full Dataset) ---")
     print(f"This will test {random_search.n_iter} different parameter combinations using {random_search.cv}-fold cross-validation.")
-    print("This process will take a significant amount of time (potentially an hour or more)...")
+    print("This should take a few minutes...")
     
     random_search.fit(X_train, y_train)
 
