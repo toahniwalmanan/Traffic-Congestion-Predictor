@@ -1,3 +1,4 @@
+import os
 import pandas as pd
 from sklearn.model_selection import train_test_split # Not using directly for time series split, but good to have for other cases
 
@@ -151,7 +152,7 @@ def split_data_time_series(df, test_size=0.2):
 
 
 if __name__ == "__main__":
-    DATA_FILE_PATH = 'C:/Users/manut/Downloads/Traffic_Congestion_Dataset/processed_data_2023.csv'
+    DATA_FILE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'processed_data_2023.csv')
     df = load_data(DATA_FILE_PATH)
     if df is not None:
         df = add_congestion_label(df)

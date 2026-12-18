@@ -252,7 +252,7 @@ and the same model varied up to 4× between two runs (the served forest took 49 
 | # | Issue | Location |
 |---|---|---|
 | 3.1 | **The client computes the time features.** `/predict` requires `hour_sin`, `hour_cos`, `day_of_week_*` from the caller. A client that uses UTC instead of Singapore time loses 14.5 points of accuracy silently ✅. Accept a timestamp and compute time features server-side, in `Asia/Singapore`, with the same code used in training. | `app.py` |
-| 3.2 | **Hardcoded data path** `C:/Users/manut/Downloads/...` does not exist ✅, so these scripts fail as documented. Fixed in `tune_model.py`, which now reads the repo's copy; the other two still need it. | `main.py`, `data_preprocessing.py` |
+| 3.2 | **Hardcoded data path** `C:/Users/manut/Downloads/...` does not exist ✅, so these scripts failed as documented. **Fixed:** all three now read the repo's copy, from any working directory. | `main.py`, `tune_model.py`, `data_preprocessing.py` |
 | 3.3 | **Batch predictions silently dropped.** It accepts a JSON list and predicts every row, then returns only `prediction[0]`. | `app.py:73` |
 | 3.4 | **Assumes 3 probability columns.** Raises `IndexError` if a retrain window lacks a class. | `app.py:78` |
 | 3.5 | **No input validation.** `vehicle_count_lag_1: -50` is accepted and scored. | `app.py` |

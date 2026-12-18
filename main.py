@@ -7,6 +7,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
 import numpy as np
 import joblib
+import os
 import warnings
 
 # Suppress warnings from scikit-learn about undefined metrics
@@ -118,7 +119,7 @@ def train_and_save_model(df, training_window_days=90, model_filename="traffic_co
     return model_pipeline, X_train.columns
 
 if __name__ == "__main__":
-    DATA_FILE_PATH = 'C:/Users/manut/Downloads/Traffic_Congestion_Dataset/processed_data_2023.csv'
+    DATA_FILE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'processed_data_2023.csv')
     df_raw = load_data(DATA_FILE_PATH)
     
     if df_raw is not None:

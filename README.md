@@ -129,8 +129,8 @@ Full benchmark results, including the effect of each feature, are in [`IMPROVEME
 ### 4.1. Project File Structure
 *   `tune_model.py`: The primary script for training the final model. It tunes a `HistGradientBoostingClassifier` on the first 90 days of data, evaluates it on the following 7 days, and saves `tuned_traffic_model_advanced.joblib`.
 *   `app.py`: A Flask application that loads `tuned_traffic_model_advanced.joblib` and serves it via a `/predict` API endpoint.
-*   `main.py`: The initial training script. It trains a baseline `RandomForestClassifier` on the first 90 days and saves `traffic_congestion_model.joblib`. It still reads the data from a hard-coded path outside the repository.
-*   `data_preprocessing.py`: The early preprocessing script (loading, labelling, lag features, and a time-based split). It also still uses the hard-coded data path.
+*   `main.py`: The initial training script. It trains a baseline `RandomForestClassifier` on the first 90 days and saves `traffic_congestion_model.joblib`.
+*   `data_preprocessing.py`: The early preprocessing script (loading, labelling, lag features, and a time-based split).
 *   `test_model.py`: A utility script for debugging saved models. It uses the earlier 10-feature input format, so it works with `traffic_congestion_model.joblib` rather than the served model.
 *   `sample_inputs.jsonl`: A file containing hand-written JSON samples for testing the API.
 *   `processed_data_2023.csv`: The dataset (Git LFS).
