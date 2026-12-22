@@ -1,6 +1,8 @@
+from datetime import datetime, timedelta, timezone
 from flask import Flask, request, jsonify
 import joblib
 import pandas as pd
+from time_features import extract_cyclical_time_features
 
 # Initialize the Flask application
 app = Flask(__name__)
@@ -29,6 +31,26 @@ EXPECTED_FEATURES = [
     'day_of_week_sin', 'day_of_week_cos' # New features
 ]
 
+# Clients send a timestamp, and these features are computed from it.
+TIME_FEATURES = ['day_of_year', 'hour_sin', 'hour_cos', 'day_of_week_sin', 'day_of_week_cos']
+REQUIRED_FIELDS = ['timestamp'] + [col for col in EXPECTED_FEATURES if col not in TIME_FEATURES]
+
+# The model was trained on Singapore local time (UTC+8 all year, no daylight saving).
+SINGAPORE_TIME = timezone(timedelta(hours=8))
+
+def to_singapore_time(value):
+    """
+    Parses an ISO 8601 timestamp and converts it to Singapore time.
+    A timestamp without a UTC offset is rejected, because guessing its time zone would silently skew predictions.
+    """
+    try:
+        timestamp = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        timestamp = None
+    if timestamp is None or timestamp.tzinfo is None:
+        raise ValueError(f"timestamp must be ISO 8601 with a UTC offset, such as 2023-04-04T18:56:58+08:00 (got {value!r})")
+    return timestamp.astimezone(SINGAPORE_TIME)
+
 @app.route('/')
 def home():
     return "<h1>Traffic Congestion Prediction API</h1><p>Send a POST request to /predict to get a prediction.</p>"
@@ -49,10 +71,13 @@ def predict():
     # Convert JSON to DataFrame
     try:
         input_df = pd.DataFrame(json_data)
-        # Ensure all expected columns are present
-        for col in EXPECTED_FEATURES:
+        # Ensure all required fields are present
+        for col in REQUIRED_FIELDS:
             if col not in input_df.columns:
                 return jsonify({"error": f"Missing required feature: {col}"}), 400
+        # Compute the time features in Singapore time, as in training
+        input_df['timestamp'] = input_df['timestamp'].map(to_singapore_time)
+        input_df = extract_cyclical_time_features(input_df)
         # Reorder columns to match the training order
         input_df = input_df[EXPECTED_FEATURES]
     except Exception as e:

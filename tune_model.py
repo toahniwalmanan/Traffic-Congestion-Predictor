@@ -1,10 +1,10 @@
 import pandas as pd
-import numpy as np
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.model_selection import RandomizedSearchCV, train_test_split
 import joblib
 import os
 import warnings
+from time_features import extract_cyclical_time_features
 
 # Suppress warnings
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -43,20 +43,6 @@ def create_lagged_and_rolling_features(df, lags=[1, 2, 3], window=3):
     print("Created lagged and rolling average features.")
     return df_feat
 
-def extract_cyclical_time_features(df):
-    df_time = df.copy()
-    df_time['hour'] = df_time['timestamp'].dt.hour
-    df_time['day_of_week'] = df_time['timestamp'].dt.dayofweek
-    
-    df_time['hour_sin'] = np.sin(2 * np.pi * df_time['hour'] / 24)
-    df_time['hour_cos'] = np.cos(2 * np.pi * df_time['hour'] / 24)
-    df_time['day_of_week_sin'] = np.sin(2 * np.pi * df_time['day_of_week'] / 7)
-    df_time['day_of_week_cos'] = np.cos(2 * np.pi * df_time['day_of_week'] / 7)
-    
-    df_time['day_of_year'] = df_time['timestamp'].dt.dayofyear
-    print("Created cyclical time features.")
-    return df_time
-
 if __name__ == "__main__":
     # 1. Load and preprocess data
     DATA_FILE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'processed_data_2023.csv')
@@ -68,6 +54,7 @@ if __name__ == "__main__":
     df_processed = add_congestion_label(df_raw)
     df_featured = create_lagged_and_rolling_features(df_processed)
     df_final = extract_cyclical_time_features(df_featured)
+    print("Created cyclical time features.")
     print("Preprocessing complete.")
     
     # 2. Create training and testing sets (using time-based split for full data)

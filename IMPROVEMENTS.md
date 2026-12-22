@@ -18,8 +18,8 @@ reproduce it.
 > | Macro-F1, Oct–Dec | 0.6463 | **0.6529** |
 > | Size | 529 MB | **2.6 MB** |
 >
-> Everything below describes the original random forest. Re-running `benchmark/bench.py` now
-> evaluates the new model in its place.
+> Fixes 3.1 and 3.2 in §3 are done too. Everything below describes the original random forest.
+> Re-running `benchmark/bench.py` now evaluates the new model in its place.
 
 **Short version:** the served model works (it beats the naive baselines by 6–7 points of accuracy),
 but it is 529 MB. Switching to `HistGradientBoostingClassifier` is slightly *more* accurate at
@@ -65,8 +65,8 @@ What this shows:
    it holds up six to nine months after its training window (0.732 in April, 0.723 in Oct–Dec).
 2. **It is fragile to the time zone.** Give the 24.8 MB model the same April week with time features
    computed in UTC instead of local time, and accuracy falls from **0.694 to 0.549** ✅: a 14.5-point
-   drop from an 8-hour shift. `app.py` makes the client compute `hour_sin`/`hour_cos`, so a client
-   that uses UTC gets silently degraded predictions (§3.1).
+   drop from an 8-hour shift. `app.py` made the client compute `hour_sin`/`hour_cos`, so a client
+   that used UTC got silently degraded predictions (now fixed, §3.1).
 3. **Its accuracy costs 529 MB.** A 1.3 MB gradient-boosted model scores higher on the same test
    set (§2.1).
 4. **Moderate is the weak class everywhere.** Moderate F1 is 0.28–0.49 for every model and
@@ -79,7 +79,7 @@ What this shows:
 |---|---|---|
 | `day_of_year` cannot generalise | The 90-day window contains only **83 distinct values** (1–90 minus a data gap on 2–9 Jan, plus 365), so **77% of the calendar is never seen**, and tree models cannot extrapolate. The README's own `curl` example sends `day_of_year: 250`. | **None detectable.** Dropping it moves accuracy by −0.05 points, and the shipped models don't degrade in Oct–Dec. Remove it anyway (§1.3). |
 | Model size | `max_depth=None` grows trees until every leaf is pure: **281,194 nodes** in the 24.8 MB model and **6,010,430** in the served 529 MB one. `traffic_congestion_model.joblib` is **883 MB**. | A 1.3 MB HistGradientBoosting model is 2.1 points more accurate. |
-| 75% of the data unused | Training uses the first 90 days only (`tune_model.py:76`). | Not isolated: the retrained models use 9 months but also change the model. |
+| 75% of the data unused | Training uses the first 90 days only (`tune_model.py:63`). | Not isolated: the retrained models use 9 months but also change the model. |
 
 ---
 
@@ -124,10 +124,9 @@ rate. The remaining headroom is in *what* is being predicted:
 
 ### 1.3 Remove `day_of_year`
 
-Measured effect: −0.05 points, i.e. none. Remove it anyway: it adds nothing, it is a required API
-input that clients can get wrong, and it is out of range for most of the year. With one year of data
-even a cyclical encoding sees each day only once; holiday flags are a more defensible calendar
-feature.
+Measured effect: −0.05 points, i.e. none. Remove it anyway: it adds nothing, and it is out of range
+for most of the year. With one year of data even a cyclical encoding sees each day only once; holiday
+flags are a more defensible calendar feature.
 
 ### 1.4 Add seasonal lag features (time-aligned)
 
@@ -251,12 +250,12 @@ and the same model varied up to 4× between two runs (the served forest took 49 
 
 | # | Issue | Location |
 |---|---|---|
-| 3.1 | **The client computes the time features.** `/predict` requires `hour_sin`, `hour_cos`, `day_of_week_*` from the caller. A client that uses UTC instead of Singapore time loses 14.5 points of accuracy silently ✅. Accept a timestamp and compute time features server-side, in `Asia/Singapore`, with the same code used in training. | `app.py` |
+| 3.1 | **The client computed the time features.** One that used UTC instead of Singapore time silently lost 14.5 points of accuracy with the original forest, and 33 with the current model ✅. **Fixed:** `/predict` takes a `timestamp` with a UTC offset and computes the features in Singapore time, with the same code as training. | `app.py`, `time_features.py` |
 | 3.2 | **Hardcoded data path** `C:/Users/manut/Downloads/...` does not exist ✅, so these scripts failed as documented. **Fixed:** all three now read the repo's copy, from any working directory. | `main.py`, `tune_model.py`, `data_preprocessing.py` |
-| 3.3 | **Batch predictions silently dropped.** It accepts a JSON list and predicts every row, then returns only `prediction[0]`. | `app.py:73` |
-| 3.4 | **Assumes 3 probability columns.** Raises `IndexError` if a retrain window lacks a class. | `app.py:78` |
+| 3.3 | **Batch predictions silently dropped.** It accepts a JSON list and predicts every row, then returns only `prediction[0]`. | `app.py:98` |
+| 3.4 | **Assumes 3 probability columns.** Raises `IndexError` if a retrain window lacks a class. | `app.py:103` |
 | 3.5 | **No input validation.** `vehicle_count_lag_1: -50` is accepted and scored. | `app.py` |
-| 3.6 | **`debug=True`**: the Werkzeug debugger allows remote code execution if the server is ever bound beyond localhost. | `app.py:90` |
+| 3.6 | **`debug=True`**: the Werkzeug debugger allows remote code execution if the server is ever bound beyond localhost. | `app.py:115` |
 | 3.7 | **Rolling average rolls across camera boundaries.** Currently masked by the NaN from `shift(1)` at `window=3`, but it breaks silently if the window or lag changes. Use `groupby(...).transform(...)`. | `tune_model.py:40` |
 | 3.8 | **`test_model.py` uses the stale 10-feature schema**, so it cannot test the advanced model. | `test_model.py` |
 | 3.9 | **Unpinned `requirements.txt`** while shipping `.joblib` pickles. Pin versions and record the training scikit-learn version next to each model. | `requirements.txt` |
@@ -289,7 +288,7 @@ Ordered by measured impact (§6).
    problem.
 2. **Choose the class weighting (§1.1)**, based on whether raw accuracy or catching Moderate
    congestion matters more.
-3. **Fix correctness (§3)**, starting with server-side time features (§3.1).
+3. **Fix correctness (§3).** Items 3.1 and 3.2 are done.
 4. **Correct the README (§4)** with the measured numbers.
 5. **Redesign the label (§1.2) or move to better data (`DATASETS.md`).** This is where the remaining
    headroom is.
@@ -386,7 +385,7 @@ variation.
 3. **Feature engineering is nearly exhausted.** All the new features together add 0.2 points of
    accuracy, within run-to-run variation; tuning adds nothing and makes the model nearly 4× larger.
 4. **`day_of_year` is harmless in practice but useless.** It's still worth removing to simplify the
-   API.
+   model.
 5. **Moderate is the bottleneck.** No model gets its F1 above 0.49, so the next gains come from the
    label (§1.2) or the data (`DATASETS.md`).
 6. **Latency doesn't separate the models.** Every model answered in 13–61 ms, with up to 4× variation

@@ -128,6 +128,7 @@ Full benchmark results, including the effect of each feature, are in [`IMPROVEME
 
 ### 4.1. Project File Structure
 *   `tune_model.py`: The primary script for training the final model. It tunes a `HistGradientBoostingClassifier` on the first 90 days of data, evaluates it on the following 7 days, and saves `tuned_traffic_model_advanced.joblib`.
+*   `time_features.py`: The time-feature code shared by `tune_model.py` and `app.py`, so training and serving compute these features the same way.
 *   `app.py`: A Flask application that loads `tuned_traffic_model_advanced.joblib` and serves it via a `/predict` API endpoint.
 *   `main.py`: The initial training script. It trains a baseline `RandomForestClassifier` on the first 90 days and saves `traffic_congestion_model.joblib`.
 *   `data_preprocessing.py`: The early preprocessing script (loading, labelling, lag features, and a time-based split).
@@ -145,8 +146,8 @@ Full benchmark results, including the effect of each feature, are in [`IMPROVEME
 The `app.py` script provides a simple and effective way to deploy the model.
 *   **Loading:** On startup, it loads the saved `tuned_traffic_model_advanced.joblib` file.
 *   **Endpoint:** It exposes a `/predict` endpoint that accepts `POST` requests with a JSON payload.
-*   **Request Format:** The JSON input must contain all 13 features the model was trained on: `camera_id`, the previous three hourly vehicle counts and their congestion labels, the rolling average of those three counts, `day_of_year`, and the sine and cosine encodings of the hour and the day of the week.
-*   **Time Zone:** Compute `hour_sin`, `hour_cos`, `day_of_week_sin`, `day_of_week_cos`, and `day_of_year` in Singapore time (UTC+8), as in training. With time features computed in UTC instead, accuracy on the April test week falls from 74.4% to 41.1%.
+*   **Request Format:** The JSON input must contain `camera_id`, `timestamp`, the previous three hourly vehicle counts and their congestion labels, and the rolling average of those three counts. The counts are the readings one, two, and three hours before `timestamp`, and the prediction is for the reading one hour after it. Sending the time of the newest count as `timestamp` shifts the time features by an hour, which lowers accuracy on the April test week from 74.4% to 71.3%.
+*   **Timestamp:** `timestamp` must be ISO 8601 with a UTC offset, such as `2023-04-04T18:56:58+08:00`. Any offset works: the API converts the time to Singapore time (UTC+8), which the model was trained on, and computes the hour, day-of-week, and day-of-year features from it. A timestamp without an offset is rejected with a 400 error, because guessing its time zone would silently skew predictions.
 *   **Response Format:** The API returns a JSON object containing the predicted label (0, 1, or 2), the corresponding text ("Free Flow", etc.), and the probabilities for each class.
 
 ---
@@ -182,20 +183,20 @@ Once the model is saved, you can serve it with the Flask application.
 2.  Keep this terminal running. The server will be active on `http://127.0.0.1:5000`.
 
 ### 5.4. Stage 3: Testing the API
-Open a **new terminal** and send a prediction request. The example below is a real reading from the April test week, which the model never saw during training: camera 1702 at 18:56 on Tuesday 4 April 2023. Its three previous hourly readings were 21, 20, and 14 vehicles (oldest first; `vehicle_count_lag_1` is the most recent), all Congested. The time features are for 6 pm (hour 18) on a Tuesday, and the rolling average of the three readings is 18.33.
+Open a **new terminal** and send a prediction request. The example below is a real reading from the April test week, which the model never saw during training: camera 1702 at 18:56 on Tuesday 4 April 2023. Its three previous hourly readings were 21, 20, and 14 vehicles (oldest first; `vehicle_count_lag_1` is the most recent), all Congested. The rolling average of the three readings is 18.33.
 
 *   **Command Prompt, macOS, or Linux (`curl`):**
     ```bash
-    curl -X POST http://127.0.0.1:5000/predict -H "Content-Type: application/json" -d "{\"camera_id\":1702, \"day_of_year\":94, \"vehicle_count_lag_1\":14, \"congestion_label_lag_1\":2, \"vehicle_count_lag_2\":20, \"congestion_label_lag_2\":2, \"vehicle_count_lag_3\":21, \"congestion_label_lag_3\":2, \"vehicle_count_rolling_avg\":18.33, \"hour_sin\":-1.0, \"hour_cos\":0.0, \"day_of_week_sin\":0.782, \"day_of_week_cos\":0.623}"
+    curl -X POST http://127.0.0.1:5000/predict -H "Content-Type: application/json" -d "{\"camera_id\":1702, \"timestamp\":\"2023-04-04T18:56:58+08:00\", \"vehicle_count_lag_1\":14, \"congestion_label_lag_1\":2, \"vehicle_count_lag_2\":20, \"congestion_label_lag_2\":2, \"vehicle_count_lag_3\":21, \"congestion_label_lag_3\":2, \"vehicle_count_rolling_avg\":18.33}"
     ```
 *   **Windows PowerShell** (where `curl` is an alias for a different command):
     ```powershell
-    Invoke-RestMethod -Method Post -Uri http://127.0.0.1:5000/predict -ContentType "application/json" -Body '{"camera_id":1702, "day_of_year":94, "vehicle_count_lag_1":14, "congestion_label_lag_1":2, "vehicle_count_lag_2":20, "congestion_label_lag_2":2, "vehicle_count_lag_3":21, "congestion_label_lag_3":2, "vehicle_count_rolling_avg":18.33, "hour_sin":-1.0, "hour_cos":0.0, "day_of_week_sin":0.782, "day_of_week_cos":0.623}'
+    Invoke-RestMethod -Method Post -Uri http://127.0.0.1:5000/predict -ContentType "application/json" -Body '{"camera_id":1702, "timestamp":"2023-04-04T18:56:58+08:00", "vehicle_count_lag_1":14, "congestion_label_lag_1":2, "vehicle_count_lag_2":20, "congestion_label_lag_2":2, "vehicle_count_lag_3":21, "congestion_label_lag_3":2, "vehicle_count_rolling_avg":18.33}'
     ```
 
 The API responds with:
 ```json
-{"prediction_label":2,"prediction_probabilities":{"congested":0.9744833451788514,"free_flow":0.007847736464927868,"moderate":0.017668918356220746},"prediction_text":"Congested"}
+{"prediction_label":2,"prediction_probabilities":{"congested":0.9747483126161577,"free_flow":0.00784987030808697,"moderate":0.01740181707575531},"prediction_text":"Congested"}
 ```
 The model predicts Congested with 97% probability, and the camera's next reading, at 19:57, was indeed Congested (12 vehicles).
 
@@ -219,7 +220,6 @@ This project developed a complete pipeline for short-term traffic congestion pre
 *   **Counts are a proxy for congestion:** The labels come from fixed vehicle-count thresholds applied to all 90 cameras, regardless of the road. A count of 6 means something different on a quiet junction than on a busy expressway.
 *   **The Moderate class is hard to predict:** Its F1 score is 0.327, compared with over 0.8 for the other two classes.
 *   **Hourly data:** Predictions are one hour ahead; the data cannot support minute-level forecasts.
-*   **Client-side time features:** Clients must compute the time features in Singapore time (Section 4.2), and nothing checks that they do.
 *   **Unknown cameras:** The model only knows the 90 cameras it was trained on. An unknown `camera_id` is accepted but treated as missing information.
 *   **Validation method:** The hyperparameter search uses scikit-learn's default stratified cross-validation rather than time-ordered folds, so some folds are validated on data from before their training data. The test results in Section 3.6 use later, unseen data and are not affected.
 
