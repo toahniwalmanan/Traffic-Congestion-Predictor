@@ -148,6 +148,7 @@ The `app.py` script provides a simple and effective way to deploy the model.
 *   **Endpoint:** It exposes a `/predict` endpoint that accepts `POST` requests with a JSON payload.
 *   **Request Format:** The JSON input must contain `camera_id`, `timestamp`, the previous three hourly vehicle counts and their congestion labels, and the rolling average of those three counts. The counts are the readings one, two, and three hours before `timestamp`, and the prediction is for the reading one hour after it. Sending the time of the newest count as `timestamp` shifts the time features by an hour, which lowers accuracy on the April test week from 74.4% to 71.3%.
 *   **Timestamp:** `timestamp` must be ISO 8601 with a UTC offset, such as `2023-04-04T18:56:58+08:00`. Any offset works: the API converts the time to Singapore time (UTC+8), which the model was trained on, and computes the hour, day-of-week, and day-of-year features from it. A timestamp without an offset is rejected with a 400 error, because guessing its time zone would silently skew predictions.
+*   **Batches:** Send a JSON list of records to get a JSON list of results, in the same order. A single record gets a single result. Every record must include every required field; otherwise the request is rejected with an error naming the record and the field.
 *   **Response Format:** The API returns a JSON object containing the predicted label (0, 1, or 2), the corresponding text ("Free Flow", etc.), and the probabilities for each class.
 
 ---

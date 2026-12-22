@@ -64,17 +64,23 @@ def predict():
     json_data = request.get_json(force=True)
     
     # Basic validation
-    if not isinstance(json_data, list):
+    # A list of records gets a list of results in the same order; a single record gets a single result
+    is_batch = isinstance(json_data, list)
+    if not is_batch:
          # If a single record is sent, wrap it in a list for consistent processing
         json_data = [json_data]
+    elif not json_data:
+        return jsonify([])
 
     # Convert JSON to DataFrame
     try:
         input_df = pd.DataFrame(json_data)
-        # Ensure all required fields are present
+        # Ensure every record has all required fields
         for col in REQUIRED_FIELDS:
-            if col not in input_df.columns:
-                return jsonify({"error": f"Missing required feature: {col}"}), 400
+            missing = input_df[col].isna() if col in input_df.columns else pd.Series(True, index=input_df.index)
+            if missing.any():
+                record = f" (record index {missing.idxmax()})" if is_batch else ""
+                return jsonify({"error": f"Missing required feature: {col}{record}"}), 400
         # Compute the time features in Singapore time, as in training
         input_df['timestamp'] = input_df['timestamp'].map(to_singapore_time)
         input_df = extract_cyclical_time_features(input_df)
@@ -90,21 +96,24 @@ def predict():
     except Exception as e:
         return jsonify({"error": f"Failed to make prediction: {e}"}), 500
 
-    # Prepare response
+    # Prepare response: one result per record, in request order
     # Congestion labels: 0: free flow, 1: moderate, 2: congested
     congestion_map = {0: "Free Flow", 1: "Moderate", 2: "Congested"}
-    
-    output = {
-        'prediction_label': int(prediction[0]),
-        'prediction_text': congestion_map.get(int(prediction[0]), "Unknown"),
-        'prediction_probabilities': {
-            'free_flow': prediction_proba[0][0],
-            'moderate': prediction_proba[0][1],
-            'congested': prediction_proba[0][2]
+
+    outputs = [
+        {
+            'prediction_label': int(label),
+            'prediction_text': congestion_map.get(int(label), "Unknown"),
+            'prediction_probabilities': {
+                'free_flow': proba[0],
+                'moderate': proba[1],
+                'congested': proba[2]
+            }
         }
-    }
-    
-    return jsonify(output)
+        for label, proba in zip(prediction, prediction_proba)
+    ]
+
+    return jsonify(outputs if is_batch else outputs[0])
 
 if __name__ == '__main__':
     # To run this app:

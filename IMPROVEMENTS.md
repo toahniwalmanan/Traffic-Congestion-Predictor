@@ -18,7 +18,7 @@ reproduce it.
 > | Macro-F1, Oct–Dec | 0.6463 | **0.6529** |
 > | Size | 529 MB | **2.6 MB** |
 >
-> Fixes 3.1 and 3.2 in §3 are done too. Everything below describes the original random forest.
+> Fixes 3.1–3.3 in §3 are done too. Everything below describes the original random forest.
 > Re-running `benchmark/bench.py` now evaluates the new model in its place.
 
 **Short version:** the served model works (it beats the naive baselines by 6–7 points of accuracy),
@@ -252,10 +252,10 @@ and the same model varied up to 4× between two runs (the served forest took 49 
 |---|---|---|
 | 3.1 | **The client computed the time features.** One that used UTC instead of Singapore time silently lost 14.5 points of accuracy with the original forest, and 33 with the current model ✅. **Fixed:** `/predict` takes a `timestamp` with a UTC offset and computes the features in Singapore time, with the same code as training. | `app.py`, `time_features.py` |
 | 3.2 | **Hardcoded data path** `C:/Users/manut/Downloads/...` does not exist ✅, so these scripts failed as documented. **Fixed:** all three now read the repo's copy, from any working directory. | `main.py`, `tune_model.py`, `data_preprocessing.py` |
-| 3.3 | **Batch predictions silently dropped.** It accepts a JSON list and predicts every row, then returns only `prediction[0]`. | `app.py:98` |
-| 3.4 | **Assumes 3 probability columns.** Raises `IndexError` if a retrain window lacks a class. | `app.py:103` |
+| 3.3 | **Batch predictions were silently dropped.** It accepted a JSON list and predicted every row, then returned only the first result. **Fixed:** a list now gets a list of results in the same order, and every record must have every required field. | `app.py` |
+| 3.4 | **Assumes 3 probability columns.** Raises `IndexError` if a retrain window lacks a class. | `app.py:110` |
 | 3.5 | **No input validation.** `vehicle_count_lag_1: -50` is accepted and scored. | `app.py` |
-| 3.6 | **`debug=True`**: the Werkzeug debugger allows remote code execution if the server is ever bound beyond localhost. | `app.py:115` |
+| 3.6 | **`debug=True`**: the Werkzeug debugger allows remote code execution if the server is ever bound beyond localhost. | `app.py:124` |
 | 3.7 | **Rolling average rolls across camera boundaries.** Currently masked by the NaN from `shift(1)` at `window=3`, but it breaks silently if the window or lag changes. Use `groupby(...).transform(...)`. | `tune_model.py:40` |
 | 3.8 | **`test_model.py` uses the stale 10-feature schema**, so it cannot test the advanced model. | `test_model.py` |
 | 3.9 | **Unpinned `requirements.txt`** while shipping `.joblib` pickles. Pin versions and record the training scikit-learn version next to each model. | `requirements.txt` |
@@ -288,7 +288,7 @@ Ordered by measured impact (§6).
    problem.
 2. **Choose the class weighting (§1.1)**, based on whether raw accuracy or catching Moderate
    congestion matters more.
-3. **Fix correctness (§3).** Items 3.1 and 3.2 are done.
+3. **Fix correctness (§3).** Items 3.1–3.3 are done.
 4. **Correct the README (§4)** with the measured numbers.
 5. **Redesign the label (§1.2) or move to better data (`DATASETS.md`).** This is where the remaining
    headroom is.
